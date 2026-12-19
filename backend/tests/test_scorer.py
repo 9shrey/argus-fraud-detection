@@ -84,19 +84,30 @@ class TestFraudScoresHigherThanNormal:
     def test_card_testing_burst_gets_flagged_by_its_last_transaction(self, scorer):
         """The signal is velocity — the FIRST transaction in a burst looks
         almost normal on its own; by the last one, the same-category/short-
-        window counters should have pushed the score up."""
-        user = generate_user_profile()
-        base_history = _history(user)
-        burst = card_testing_burst(user, NOW)
+        window counters should have pushed the score up.
 
-        # Score causally: each burst transaction sees only the earlier ones.
-        running_history = list(base_history)
-        scores = []
-        for txn in burst:
-            scores.append(scorer.score(txn, running_history)["risk_score"])
-            running_history.append(txn)
+        A single burst is too noisy to compare first vs last (each burst
+        transaction draws a random amount, and the first one is often
+        already flagged near the top of the scale), so assert the two things
+        that hold for every burst: the last transaction is flagged, and on
+        average the last scores above the first."""
+        first_scores, last_scores = [], []
+        for _ in range(20):
+            user = generate_user_profile()
+            running_history = _history(user)
+            burst = card_testing_burst(user, NOW)
 
-        assert scores[-1] >= scores[0]
+            # Score causally: each burst transaction sees only the earlier ones.
+            results = []
+            for txn in burst:
+                results.append(scorer.score(txn, running_history))
+                running_history.append(txn)
+
+            assert results[-1]["is_flagged"]
+            first_scores.append(results[0]["risk_score"])
+            last_scores.append(results[-1]["risk_score"])
+
+        assert sum(last_scores) / len(last_scores) > sum(first_scores) / len(first_scores)
 
 
 class TestModelVersionStable:
